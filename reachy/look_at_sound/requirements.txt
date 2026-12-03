@@ -1,0 +1,5 @@
+reachy-mini[mujoco]   # robot SDK + simulator
+faster-whisper        # offline speech recognition, to hear "Reachy"
+sounddevice           # your computer's microphone (used with the simulator)
+numpy
+pytest

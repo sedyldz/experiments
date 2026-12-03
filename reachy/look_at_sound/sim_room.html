@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reachy Sound Room</title>
+<style>
+  :root { --bg:#f6f5f2; --fg:#1d1d1f; --muted:#6b6b70; --card:#fff; --line:#dedcd6;
+          --accent:#e8692e; --gaze:rgba(232,105,46,.18); --person:#2f6fde; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141416; --fg:#f2f2f4; --muted:#9a9aa2; --card:#1e1e22; --line:#33333a;
+            --gaze:rgba(232,105,46,.25); --person:#6c9cff; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--fg);
+         display:flex; justify-content:center; padding:24px 16px; }
+  main { width:100%; max-width:520px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  p.hint { margin:0 0 16px; color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; }
+  svg { width:100%; height:auto; display:block; touch-action:none; cursor:grab; }
+  .row { display:flex; gap:8px; margin:12px 0; flex-wrap:wrap; }
+  button { flex:1; min-width:140px; font:inherit; padding:10px 12px; border-radius:10px; border:1px solid var(--line);
+           background:var(--card); color:var(--fg); cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  .status { color:var(--muted); font-size:13px; margin:8px 2px; }
+  ul { list-style:none; margin:0; padding:0; font:13px/1.6 ui-monospace,Menlo,monospace; }
+  li:first-child { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Reachy sound room</h1>
+  <p class="hint">Seen from above, Reachy faces up. Drag the <b style="color:var(--person)">person</b> to where the
+    sound comes from, then say <b>"Reachy"</b> or snap near your computer's mic, or use the buttons.</p>
+  <div class="card">
+    <svg id="room" viewBox="-200 -200 400 400" aria-label="Top-down room">
+      <circle r="190" fill="none" stroke="var(--line)" stroke-dasharray="4 6"/>
+      <line x1="-190" y1="0" x2="190" y2="0" stroke="var(--line)"/>
+      <text x="0" y="-172" text-anchor="middle" fill="var(--muted)" font-size="12">front</text>
+      <text x="-182" y="-6" fill="var(--muted)" font-size="12">left</text>
+      <text x="182" y="-6" text-anchor="end" fill="var(--muted)" font-size="12">right</text>
+      <text x="0" y="184" text-anchor="middle" fill="var(--muted)" font-size="12">behind (sounds the same as front)</text>
+      <path id="gaze" fill="var(--gaze)"/>
+      <line id="gazeLine" stroke="var(--accent)" stroke-width="2"/>
+      <g id="reachy">
+        <circle r="26" fill="var(--card)" stroke="var(--fg)" stroke-width="2"/>
+        <circle cx="-9" cy="-14" r="4" fill="var(--fg)"/><circle cx="9" cy="-14" r="4" fill="var(--fg)"/>
+      </g>
+      <g id="person">
+        <circle r="16" fill="var(--person)"/>
+        <text y="5" text-anchor="middle" font-size="14" fill="#fff">🙂</text>
+      </g>
+    </svg>
+  </div>
+  <div class="row">
+    <button id="name">Say "Reachy" (fake)</button>
+    <button id="snap">Snap (fake)</button>
+  </div>
+  <div class="status" id="status">Connecting…</div>
+  <div class="card"><ul id="events"></ul></div>
+</main>
+<script>
+const svg = document.getElementById('room');
+const person = document.getElementById('person');
+const R = 150;
+let personYaw = 45, dragging = false;
+
+function polar(yawDeg, r) { // yaw + = left, 0 = front (up)
+  const a = yawDeg * Math.PI / 180;
+  return [-Math.sin(a) * r, -Math.cos(a) * r];
+}
+function drawPerson() {
+  const [x, y] = polar(personYaw, R);
+  person.setAttribute('transform', `translate(${x},${y})`);
+}
+function drawGaze(yaw) {
+  const [x, y] = polar(yaw, 170), [x1, y1] = polar(yaw - 18, 170), [x2, y2] = polar(yaw + 18, 170);
+  document.getElementById('gaze').setAttribute('d', `M0,0 L${x1},${y1} A170,170 0 0 0 ${x2},${y2} Z`);
+  const g = document.getElementById('gazeLine');
+  g.setAttribute('x1', 0); g.setAttribute('y1', 0); g.setAttribute('x2', x); g.setAttribute('y2', y);
+}
+function post(body) {
+  return fetch('/set', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+}
+function toYaw(evt) {
+  const pt = svg.createSVGPoint(); pt.x = evt.clientX; pt.y = evt.clientY;
+  const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+  return Math.atan2(-p.x, -p.y) * 180 / Math.PI;
+}
+svg.addEventListener('pointerdown', e => { dragging = true; svg.setPointerCapture(e.pointerId); move(e); });
+svg.addEventListener('pointermove', e => { if (dragging) move(e); });
+svg.addEventListener('pointerup', () => { dragging = false; });
+function move(e) { personYaw = toYaw(e); drawPerson(); post({ person_yaw: personYaw }); }
+
+document.getElementById('name').onclick = () => post({ fake: 'name' });
+document.getElementById('snap').onclick = () => post({ fake: 'snap' });
+
+async function poll() {
+  try {
+    const s = await (await fetch('/state')).json();
+    if (!dragging) { personYaw = s.person_yaw; drawPerson(); }
+    drawGaze(s.head_yaw);
+    document.getElementById('status').textContent =
+      `Reachy looks at ${Math.round(s.head_yaw)}° · sound from ${Math.round(s.person_yaw)}° · mic: ${s.listening}`;
+    document.getElementById('events').innerHTML =
+      (s.events.length ? s.events : ['Nothing heard yet.']).map(t => `<li>${t.replace(/</g,'&lt;')}</li>`).join('');
+  } catch { document.getElementById('status').textContent = 'Not connected: is look_at_sound.py running?'; }
+  setTimeout(poll, 120);
+}
+drawPerson(); drawGaze(0); poll();
+</script>
+</body>
+</html>
